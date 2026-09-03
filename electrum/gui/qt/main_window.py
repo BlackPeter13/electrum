@@ -186,7 +186,6 @@ class ElectrumWindow(QMainWindow, MessageBoxMixin, Logger, QtEventListener):
         self._cleaned_up = False
         self.qr_window = None
         self.pluginsdialog = None
-        self.showing_cert_mismatch_error = False
         self.tl_windows = []
         Logger.__init__(self)
 
@@ -491,10 +490,6 @@ class ElectrumWindow(QMainWindow, MessageBoxMixin, Logger, QtEventListener):
     @qt_event_listener
     def on_event_ln_gossip_sync_progress(self, *args):
         self.update_lightning_icon()
-
-    @qt_event_listener
-    def on_event_cert_mismatch(self, *args):
-        self.show_cert_mismatch_error()
 
     def close_wallet(self):
         if self.wallet:
@@ -2829,16 +2824,6 @@ class ElectrumWindow(QMainWindow, MessageBoxMixin, Logger, QtEventListener):
             win.msg_box(QPixmap(icon_path("offline_tx.png")), None, _('Success'), msg)
             return True
 
-    def show_cert_mismatch_error(self):
-        if self.showing_cert_mismatch_error:
-            return
-        self.showing_cert_mismatch_error = True
-        self.show_critical(title=_("Certificate mismatch"),
-                           msg=_("The SSL certificate provided by the main server did not match the fingerprint passed in with the --serverfingerprint option.") + "\n\n" +
-                               _("Electrum will now exit."))
-        self.showing_cert_mismatch_error = False
-        self.close()
-
     def rebalance_dialog(self, chan1, chan2, amount_sat=None):
         from .rebalance_dialog import RebalanceDialog
         if chan1 is None or chan2 is None:
@@ -2855,4 +2840,3 @@ class ElectrumWindow(QMainWindow, MessageBoxMixin, Logger, QtEventListener):
         else:
             msg += _("Lightning funds were not received.")
             self.show_error_signal.emit(msg)
-

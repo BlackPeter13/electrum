@@ -7,13 +7,21 @@ FROM debian:buster@sha256:233c3bbc892229c82da7231980d50adceba4db56a08c0b7053a485
 ENV LC_ALL=C.UTF-8 LANG=C.UTF-8
 ENV DEBIAN_FRONTEND=noninteractive
 
-# need ca-certificates before using snapshot packages
-RUN apt update -qq > /dev/null && apt install -qq --yes --no-install-recommends \
-    ca-certificates
-
 # pin the distro packages
 COPY apt.sources.list /etc/apt/sources.list
 COPY apt.preferences /etc/apt/preferences.d/snapshot
+
+# Bootstrap CA certificates from the signed, pinned snapshot. TLS certificate
+# verification is disabled only for this first apt transaction because the
+# minimal base image does not contain a CA bundle.
+RUN apt-get \
+        -o Acquire::https::Verify-Peer=false \
+        -o Acquire::https::Verify-Host=false \
+        update -q && \
+    apt-get \
+        -o Acquire::https::Verify-Peer=false \
+        -o Acquire::https::Verify-Host=false \
+        install -qy --no-install-recommends ca-certificates
 
 RUN apt-get update -q && \
     apt-get install -qy --allow-downgrades \

@@ -3,6 +3,21 @@ FROM debian:bullseye@sha256:43ef0c6c3585d5b406caa7a0f232ff5a19c1402aeb415f68bcd1
 ENV LC_ALL=C.UTF-8 LANG=C.UTF-8
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Pin the deliberately old distro image to a stable snapshot.
+COPY apt.sources.list /etc/apt/sources.list
+COPY apt.preferences /etc/apt/preferences.d/snapshot
+
+# Bootstrap the CA bundle from the signed snapshot. TLS verification is
+# disabled only for this first transaction because the base image has no CA.
+RUN apt-get \
+        -o Acquire::https::Verify-Peer=false \
+        -o Acquire::https::Verify-Host=false \
+        update -q && \
+    apt-get \
+        -o Acquire::https::Verify-Peer=false \
+        -o Acquire::https::Verify-Host=false \
+        install -qy --no-install-recommends ca-certificates
+
 RUN apt-get update -q && \
     apt-get install -qy \
         git \

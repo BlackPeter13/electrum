@@ -90,7 +90,7 @@ base_units = {'BCA':8, 'mBCA':5, 'bits':2, 'sat':0}
 base_units_inverse = inv_dict(base_units)
 base_units_list = ['BCA', 'mBCA', 'bits', 'sat']  # list(dict) does not guarantee order
 
-DECIMAL_POINT_DEFAULT = 5  # mBCA
+DECIMAL_POINT_DEFAULT = 8  # BCA
 
 
 class UnknownBaseUnit(Exception): pass
@@ -889,13 +889,13 @@ def age(
             return _("in over {} years").format(round(distance_in_minutes / 525600))
 
 mainnet_block_explorers = {
-    'system default': ('https://bca.tokenview.io/',
-                        {'tx': 'en/tx/', 'addr': 'en/address/'}),
+    'bitcoinatom.net': ('https://bitcoinatom.net/',
+                        {'tx': 'tx/', 'addr': 'address/'}),
 }
 
 testnet_block_explorers = {
-    'system default': ('https://bca.tokenview.io/',
-                       {'tx': 'en/tx/', 'addr': 'en/address/'}),
+    'bitcoinatom.net': ('https://bitcoinatom.net/',
+                       {'tx': 'tx/', 'addr': 'address/'}),
 }
 
 _block_explorer_default_api_loc = {'tx': 'tx/', 'addr': 'address/'}

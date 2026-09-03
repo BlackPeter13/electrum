@@ -1,4 +1,16 @@
 {
+    "bca-main.swaps.org": {
+        "pruning": "-",
+        "t": "54001",
+        "s": "54002",
+        "version": "1.0.0"
+    },
+    "bca-main-2.swaps.org": {
+        "pruning": "-",
+        "t": "54001",
+        "s": "54002",
+        "version": "1.0.0"
+    },
     "electrumx.bitcoinatom.io": {
         "pruning": "-",
         "t": "50001",
