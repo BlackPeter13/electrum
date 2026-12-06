@@ -1,3 +1,18 @@
+# Release 4.5.0 (September 3, 2026)
+ * Network:
+   - use normal CA and hostname verification for Electrum TLS connections
+     instead of persisting a server certificate pin
+   - add bca-main.swaps.org and bca-main-2.swaps.org to the default mainnet
+     server list
+ * Block explorer:
+   - use bitcoinatom.net for transaction and address links
+ * Qt GUI:
+   - display BCA, rather than mBCA, as the default base unit
+ * Builds/binaries:
+   - restore reproducible Linux and Windows builds against retired upstream
+     package repositories and source locations
+
+
 # Release 4.4.6 (August 18, 2023) (security update)
  * Lightning:
    - security fix: multiple lightning-related security issues have

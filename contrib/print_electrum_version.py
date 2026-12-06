@@ -10,7 +10,11 @@ import os
 
 
 if __name__ == '__main__':
-    project_root = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
+    # Resolve ``..`` components in the invoked script path before traversing
+    # upwards.  Build scripts commonly invoke this helper as
+    # ``contrib/build-wine/../print_electrum_version.py``.
+    script_path = os.path.realpath(__file__)
+    project_root = os.path.dirname(os.path.dirname(script_path))
     version_file_path = os.path.join(project_root, "electrum", "version.py")
 
     # load version.py; needlessly complicated alternative to "imp.load_source":
@@ -19,4 +23,3 @@ if __name__ == '__main__':
     version_spec.loader.exec_module(version_module)
 
     print(version.ELECTRUM_VERSION)
-

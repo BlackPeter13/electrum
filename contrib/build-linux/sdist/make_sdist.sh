@@ -7,6 +7,7 @@ CONTRIB="$PROJECT_ROOT/contrib"
 CONTRIB_SDIST="$CONTRIB/build-linux/sdist"
 DISTDIR="$PROJECT_ROOT/dist"
 LOCALE="$PROJECT_ROOT/electrum/locale"
+VERSION=$("$CONTRIB"/print_electrum_version.py)
 
 . "$CONTRIB"/build_tools_util.sh
 
@@ -56,6 +57,7 @@ fi
         PY_DISTDIR="dist"
     fi
     TZ=UTC faketime -f '2000-11-11 11:11:11' python3 setup.py --quiet sdist --format=gztar --dist-dir="$PY_DISTDIR"
+    mv "$PY_DISTDIR/ElectrumAtom-$VERSION.tar.gz" "$PY_DISTDIR/electrum-atom-$VERSION.tar.gz"
     if ([ "$OMIT_UNCLEAN_FILES" = 1 ]); then
         python3 <<EOF
 import importlib.util
@@ -67,7 +69,7 @@ version_module = importlib.util.module_from_spec(version_spec)
 version_spec.loader.exec_module(version_module)
 
 VER = version_module.ELECTRUM_VERSION
-os.rename(f"dist/_sourceonly/Electrum-{VER}.tar.gz", f"dist/Electrum-sourceonly-{VER}.tar.gz")
+os.rename(f"dist/_sourceonly/electrum-atom-{VER}.tar.gz", f"dist/electrum-atom-sourceonly-{VER}.tar.gz")
 EOF
         rmdir "$PY_DISTDIR"
     fi

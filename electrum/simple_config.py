@@ -223,8 +223,6 @@ class SimpleConfig(Logger):
         if self.requires_upgrade():
             self.upgrade()
 
-        self._check_dependent_keys()
-
         # units and formatting
         # FIXME is this duplication (dp, nz, post_sat, thou_sep) due to performance reasons??
         self.decimal_point = self.BCA_AMOUNTS_DECIMAL_POINT
@@ -314,14 +312,6 @@ class SimpleConfig(Logger):
             key = key.key()
         assert isinstance(key, str), key
         return self.get(key, default=...) is not ...
-
-    def _check_dependent_keys(self) -> None:
-        if self.NETWORK_SERVERFINGERPRINT:
-            if not self.NETWORK_SERVER:
-                raise Exception(
-                    f"config key {self.__class__.NETWORK_SERVERFINGERPRINT.key()!r} requires "
-                    f"{self.__class__.NETWORK_SERVER.key()!r} to also be set")
-            self.make_key_not_modifiable(self.__class__.NETWORK_SERVER)
 
     def requires_upgrade(self):
         return self.get_config_version() < FINAL_CONFIG_VERSION
@@ -874,7 +864,6 @@ class SimpleConfig(Logger):
     NETWORK_NOONION = ConfigVar('noonion', default=False, type_=bool)
     NETWORK_OFFLINE = ConfigVar('offline', default=False, type_=bool)
     NETWORK_SKIPMERKLECHECK = ConfigVar('skipmerklecheck', default=False, type_=bool)
-    NETWORK_SERVERFINGERPRINT = ConfigVar('serverfingerprint', default=None, type_=str)
     NETWORK_MAX_INCOMING_MSG_SIZE = ConfigVar('network_max_incoming_msg_size', default=1_000_000, type_=int)  # in bytes
     NETWORK_TIMEOUT = ConfigVar('network_timeout', default=None, type_=int)
 
@@ -1050,7 +1039,7 @@ This will result in longer routes; it might increase your fees and decrease the 
     )
 
     BLOCK_EXPLORER = ConfigVar(
-        'block_explorer', default='bca.tokenview.io', type_=str,
+        'block_explorer', default='bitcoinatom.net', type_=str,
         short_desc=lambda: _('Online Block Explorer'),
         long_desc=lambda: _('Choose which online block explorer to use for functions that open a web browser'),
     )

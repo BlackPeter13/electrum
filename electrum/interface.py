@@ -22,19 +22,14 @@
 # ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 # CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
-import os
-import re
 import ssl
-import sys
-import traceback
 import asyncio
 import socket
 from typing import Tuple, Union, List, TYPE_CHECKING, Optional, Set, NamedTuple, Any, Sequence, Dict
 from collections import defaultdict
-from ipaddress import IPv4Network, IPv6Network, ip_address, IPv6Address, IPv4Address
+from ipaddress import IPv4Network, IPv6Network, ip_address, IPv4Address
 import itertools
 import logging
-import hashlib
 import functools
 
 import aiorpcx
@@ -48,8 +43,6 @@ from .util import (ignore_exceptions, log_exceptions, bfh, MySocksProxy,
                    is_integer, is_non_negative_integer, is_hash256_str, is_hex_str,
                    is_int_or_float, is_non_negative_int_or_float, OldTaskGroup)
 from . import util
-from . import x509
-from . import pem
 from . import version
 from . import blockchain
 from .blockchain import Blockchain, HEADER_SIZE
@@ -251,10 +244,6 @@ class RequestTimedOut(GracefulDisconnect):
 
 class RequestCorrupted(Exception): pass
 
-class ErrorParsingSSLCert(Exception): pass
-class ErrorGettingSSLCertFromServer(Exception): pass
-class ErrorSSLCertFingerprintMismatch(Exception): pass
-class InvalidOptionCombination(Exception): pass
 class ConnectError(NetworkException): pass
 
 
@@ -354,18 +343,6 @@ class ServerAddr:
         return hash((self.host, self.port, self.protocol))
 
 
-def _get_cert_path_for_host(*, config: 'SimpleConfig', host: str) -> str:
-    filename = host
-    try:
-        ip = ip_address(host)
-    except ValueError:
-        pass
-    else:
-        if isinstance(ip, IPv6Address):
-            filename = f"ipv6_{ip.packed.hex()}"
-    return os.path.join(config.path, 'certs', filename)
-
-
 class Interface(Logger):
 
     LOGGING_SHORTCUT = 'i'
@@ -376,7 +353,6 @@ class Interface(Logger):
         self.server = server
         Logger.__init__(self)
         assert network.config.path
-        self.cert_path = _get_cert_path_for_host(config=network.config, host=self.host)
         self.blockchain = None  # type: Optional[Blockchain]
         self._requested_chunks = set()  # type: Set[int]
         self.network = network
@@ -433,83 +409,11 @@ class Interface(Logger):
     def __str__(self):
         return f"<Interface {self.diagnostic_name()}>"
 
-    async def is_server_ca_signed(self, ca_ssl_context):
-        """Given a CA enforcing SSL context, returns True if the connection
-        can be established. Returns False if the server has a self-signed
-        certificate but otherwise is okay. Any other failures raise.
-        """
-        try:
-            await self.open_session(ca_ssl_context, exit_early=True)
-        except ConnectError as e:
-            cause = e.__cause__
-            if isinstance(cause, ssl.SSLError) and cause.reason == 'CERTIFICATE_VERIFY_FAILED':
-                # failures due to self-signed certs are normal
-                return False
-            raise
-        return True
-
-    async def _try_saving_ssl_cert_for_first_time(self, ca_ssl_context):
-        ca_signed = await self.is_server_ca_signed(ca_ssl_context)
-        if ca_signed:
-            if self._get_expected_fingerprint():
-                raise InvalidOptionCombination("cannot use --serverfingerprint with CA signed servers")
-            with open(self.cert_path, 'w') as f:
-                # empty file means this is CA signed, not self-signed
-                f.write('')
-        else:
-            await self._save_certificate()
-
-    def _is_saved_ssl_cert_available(self):
-        if not os.path.exists(self.cert_path):
-            return False
-        with open(self.cert_path, 'r') as f:
-            contents = f.read()
-        if contents == '':  # CA signed
-            if self._get_expected_fingerprint():
-                raise InvalidOptionCombination("cannot use --serverfingerprint with CA signed servers")
-            return True
-        # pinned self-signed cert
-        try:
-            b = pem.dePem(contents, 'CERTIFICATE')
-        except SyntaxError as e:
-            self.logger.info(f"error parsing already saved cert: {e}")
-            raise ErrorParsingSSLCert(e) from e
-        try:
-            x = x509.X509(b)
-        except Exception as e:
-            self.logger.info(f"error parsing already saved cert: {e}")
-            raise ErrorParsingSSLCert(e) from e
-        try:
-            x.check_date()
-        except x509.CertificateError as e:
-            self.logger.info(f"certificate has expired: {e}")
-            os.unlink(self.cert_path)  # delete pinned cert only in this case
-            return False
-        self._verify_certificate_fingerprint(bytearray(b))
-        return True
-
     async def _get_ssl_context(self):
         if self.protocol != 's':
             # using plaintext TCP
             return None
-
-        # see if we already have cert for this server; or get it for the first time
-        ca_sslc = ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH, cafile=ca_path)
-        if not self._is_saved_ssl_cert_available():
-            try:
-                await self._try_saving_ssl_cert_for_first_time(ca_sslc)
-            except (OSError, ConnectError, aiorpcx.socks.SOCKSError) as e:
-                raise ErrorGettingSSLCertFromServer(e) from e
-        # now we have a file saved in our certificate store
-        siz = os.stat(self.cert_path).st_size
-        if siz == 0:
-            # CA signed cert
-            sslc = ca_sslc
-        else:
-            # pinned self-signed cert
-            sslc = ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH, cafile=self.cert_path)
-            sslc.check_hostname = False
-        return sslc
+        return ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH, cafile=ca_path)
 
     def handle_disconnect(func):
         @functools.wraps(func)
@@ -532,21 +436,11 @@ class Interface(Logger):
     @log_exceptions
     @handle_disconnect
     async def run(self):
-        try:
-            ssl_context = await self._get_ssl_context()
-        except (ErrorParsingSSLCert, ErrorGettingSSLCertFromServer) as e:
-            self.logger.info(f'disconnecting due to: {repr(e)}')
-            return
+        ssl_context = await self._get_ssl_context()
         try:
             await self.open_session(ssl_context)
         except (asyncio.CancelledError, ConnectError, aiorpcx.socks.SOCKSError) as e:
-            # make SSL errors for main interface more visible (to help servers ops debug cert pinning issues)
-            if (isinstance(e, ConnectError) and isinstance(e.__cause__, ssl.SSLError)
-                    and self.is_main_server() and not self.network.auto_connect):
-                self.logger.warning(f'Cannot connect to main server due to SSL error '
-                                    f'(maybe cert changed compared to "{self.cert_path}"). Exc: {repr(e)}')
-            else:
-                self.logger.info(f'disconnecting due to: {repr(e)}')
+            self.logger.info(f'disconnecting due to: {repr(e)}')
             return
 
     def _mark_ready(self) -> None:
@@ -569,55 +463,6 @@ class Interface(Logger):
 
     def is_connected_and_ready(self) -> bool:
         return self.ready.done() and not self.got_disconnected.is_set()
-
-    async def _save_certificate(self) -> None:
-        if not os.path.exists(self.cert_path):
-            # we may need to retry this a few times, in case the handshake hasn't completed
-            for _ in range(10):
-                dercert = await self._fetch_certificate()
-                if dercert:
-                    self.logger.info("succeeded in getting cert")
-                    self._verify_certificate_fingerprint(dercert)
-                    with open(self.cert_path, 'w') as f:
-                        cert = ssl.DER_cert_to_PEM_cert(dercert)
-                        # workaround android bug
-                        cert = re.sub("([^\n])-----END CERTIFICATE-----","\\1\n-----END CERTIFICATE-----",cert)
-                        f.write(cert)
-                        # even though close flushes, we can't fsync when closed.
-                        # and we must flush before fsyncing, cause flush flushes to OS buffer
-                        # fsync writes to OS buffer to disk
-                        f.flush()
-                        os.fsync(f.fileno())
-                    break
-                await asyncio.sleep(1)
-            else:
-                raise GracefulDisconnect("could not get certificate after 10 tries")
-
-    async def _fetch_certificate(self) -> bytes:
-        sslc = ssl.SSLContext(protocol=ssl.PROTOCOL_TLS_CLIENT)
-        sslc.check_hostname = False
-        sslc.verify_mode = ssl.CERT_NONE
-        async with _RSClient(session_factory=RPCSession,
-                             host=self.host, port=self.port,
-                             ssl=sslc, proxy=self.proxy) as session:
-            asyncio_transport = session.transport._asyncio_transport  # type: asyncio.BaseTransport
-            ssl_object = asyncio_transport.get_extra_info("ssl_object")  # type: ssl.SSLObject
-            return ssl_object.getpeercert(binary_form=True)
-
-    def _get_expected_fingerprint(self) -> Optional[str]:
-        if self.is_main_server():
-            return self.network.config.NETWORK_SERVERFINGERPRINT
-
-    def _verify_certificate_fingerprint(self, certificate):
-        expected_fingerprint = self._get_expected_fingerprint()
-        if not expected_fingerprint:
-            return
-        fingerprint = hashlib.sha256(certificate).hexdigest()
-        fingerprints_match = fingerprint.lower() == expected_fingerprint.lower()
-        if not fingerprints_match:
-            util.trigger_callback('cert_mismatch')
-            raise ErrorSSLCertFingerprintMismatch('Refusing to connect to server due to cert fingerprint mismatch')
-        self.logger.info("cert fingerprint verification passed")
 
     async def get_block_header(self, height, assert_mode):
         if not is_non_negative_integer(height):
@@ -1185,45 +1030,3 @@ def _assert_header_does_not_check_against_any_chain(header: dict) -> None:
     chain_bad = blockchain.check_header(header) if 'mock' not in header else header['mock']['check'](header)
     if chain_bad:
         raise Exception('bad_header must not check!')
-
-
-def check_cert(host, cert):
-    try:
-        b = pem.dePem(cert, 'CERTIFICATE')
-        x = x509.X509(b)
-    except Exception:
-        traceback.print_exc(file=sys.stdout)
-        return
-
-    try:
-        x.check_date()
-        expired = False
-    except Exception:
-        expired = True
-
-    m = "host: %s\n"%host
-    m += "has_expired: %s\n"% expired
-    util.print_msg(m)
-
-
-# Used by tests
-def _match_hostname(name, val):
-    if val == name:
-        return True
-
-    return val.startswith('*.') and name.endswith(val[1:])
-
-
-def test_certificates():
-    from .simple_config import SimpleConfig
-    config = SimpleConfig()
-    mydir = os.path.join(config.path, "certs")
-    certs = os.listdir(mydir)
-    for c in certs:
-        p = os.path.join(mydir,c)
-        with open(p, encoding='utf-8') as f:
-            cert = f.read()
-        check_cert(c, cert)
-
-if __name__ == "__main__":
-    test_certificates()

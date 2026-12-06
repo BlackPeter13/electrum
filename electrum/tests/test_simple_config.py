@@ -6,7 +6,7 @@ import shutil
 from io import StringIO
 
 from electrum.simple_config import SimpleConfig, read_user_config
-from electrum import constants
+from electrum import constants, util
 
 from . import ElectrumTestCase
 
@@ -55,6 +55,24 @@ class Test_SimpleConfig(ElectrumTestCase):
                               read_user_dir_function=read_user_dir)
         self.assertEqual(config.get("auto_connect"), False)
         self.assertEqual(config.get("auto_cycle"), None)
+
+    def test_atom_ui_defaults(self):
+        config = SimpleConfig(self.options)
+        self.assertEqual("BCA", config.get_base_unit())
+        self.assertEqual("bitcoinatom.net", config.BLOCK_EXPLORER)
+        self.assertEqual(
+            "https://bitcoinatom.net/tx/test-txid",
+            util.block_explorer_URL(config, "tx", "test-txid"),
+        )
+        self.assertEqual(
+            "https://bitcoinatom.net/address/test-address",
+            util.block_explorer_URL(config, "addr", "test-address"),
+        )
+        config.BLOCK_EXPLORER = "bca.tokenview.io"
+        self.assertEqual(
+            "https://bitcoinatom.net/tx/test-txid",
+            util.block_explorer_URL(config, "tx", "test-txid"),
+        )
 
     def test_simple_config_command_line_overrides_everything(self):
         """Options passed by command line override all other configuration
